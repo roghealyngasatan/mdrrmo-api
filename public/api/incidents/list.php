@@ -113,7 +113,8 @@ try {
            dispatch_notes,
            dispatched_at,
            resolved_at,
-           updated_at
+           updated_at,
+           (photo_data IS NOT NULL) AS has_photo
        FROM public.emergency_incidents
        WHERE 1 = 1
    ';
@@ -201,6 +202,25 @@ try {
                    (float) $incident[$field];
            }
        }
+   }
+
+   unset($incident);
+
+   /**
+    * Add a photo URL for incidents that have a photo.
+    */
+   $scheme = (
+       (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
+       (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
+   ) ? 'https' : 'http';
+   $baseUrl = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? '');
+
+   foreach ($incidents as &$incident) {
+       $hasPhoto = in_array($incident['has_photo'] ?? false, [true, 't', 1, '1'], true);
+       $incident['has_photo'] = $hasPhoto;
+       $incident['photo_url'] = $hasPhoto
+           ? $baseUrl . '/api/incidents/photo.php?id=' . $incident['incident_id']
+           : null;
    }
 
    unset($incident);

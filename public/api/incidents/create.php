@@ -138,9 +138,12 @@ try {
 
    /*
     * Optional photo:
-    * Validate the uploaded file. This code does not store the photo.
-    * Photo storage needs a separate column or file-storage implementation.
+    * Validate the uploaded file, then keep its bytes so they can be
+    * saved in emergency_incidents.photo_data (BYTEA).
     */
+   $photoData = null;
+   $photoMime = null;
+
    if (isset($_FILES['photo']) &&
        $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
 
@@ -174,6 +177,17 @@ try {
                'message' => 'Upload a JPEG, PNG, WEBP, or GIF image.'
            ]);
        }
+
+       $photoData = file_get_contents($_FILES['photo']['tmp_name']);
+
+       if ($photoData === false) {
+           respond(422, [
+               'success' => false,
+               'message' => 'The photo could not be read. Please try again.'
+           ]);
+       }
+
+       $photoMime = $mime;
    }
 
    $pdo = getDatabaseConnection();
@@ -196,6 +210,8 @@ try {
            geom,
            description,
            persons_affected,
+           photo_data,
+           photo_mime,
            status,
            reported_at,
            updated_at
@@ -211,6 +227,8 @@ try {
            ),
            :description,
            :persons_affected,
+           :photo_data,
+           :photo_mime,
            'reported',
            CURRENT_TIMESTAMP,
            CURRENT_TIMESTAMP
@@ -220,16 +238,29 @@ try {
 
    $stmt = $pdo->prepare($sql);
 
-   $stmt->execute([
-       ':emergency_type' => $emergencyType,
-       ':latitude' => $latitude,
-       ':longitude' => $longitude,
-       ':gps_accuracy' => $accuracy,
-       ':geom_longitude' => $longitude,
-       ':geom_latitude' => $latitude,
-       ':description' => $description,
-       ':persons_affected' => $personsAffected
-   ]);
+   $stmt->bindValue(':emergency_type', $emergencyType);
+   $stmt->bindValue(':latitude', $latitude);
+   $stmt->bindValue(':longitude', $longitude);
+   $stmt->bindValue(
+       ':gps_accuracy',
+       $accuracy,
+       $accuracy === null ? PDO::PARAM_NULL : PDO::PARAM_STR
+   );
+   $stmt->bindValue(':geom_longitude', $longitude);
+   $stmt->bindValue(':geom_latitude', $latitude);
+   $stmt->bindValue(':description', $description);
+   $stmt->bindValue(':persons_affected', $personsAffected, PDO::PARAM_INT);
+
+   // Binary photo must be bound as a LOB so PostgreSQL stores it as BYTEA.
+   if ($photoData !== null) {
+       $stmt->bindValue(':photo_data', $photoData, PDO::PARAM_LOB);
+       $stmt->bindValue(':photo_mime', $photoMime);
+   } else {
+       $stmt->bindValue(':photo_data', null, PDO::PARAM_NULL);
+       $stmt->bindValue(':photo_mime', null, PDO::PARAM_NULL);
+   }
+
+   $stmt->execute();
 
    $incident = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -243,6 +274,7 @@ try {
        'success' => true,
        'message' => 'Emergency report submitted successfully.',
        'incident_id' => (int)$incident['incident_id'],
+       'has_photo' => $photoData !== null,
        'reported_at' => $incident['reported_at']
    ]);
 
