@@ -107,7 +107,13 @@ try {
            longitude,
            gps_accuracy,
            status,
-           reported_at
+           reported_at,
+           responder_type,
+           responder_name,
+           dispatch_notes,
+           dispatched_at,
+           resolved_at,
+           updated_at
        FROM public.emergency_incidents
        WHERE 1 = 1
    ';
